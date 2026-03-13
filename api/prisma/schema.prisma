@@ -1,0 +1,186 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  moduleFormat = "cjs" 
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id          String   @id @default(uuid())
+  username    String   @unique
+  avatar      String
+  email       String   @unique
+  password    String
+  firstName   String
+  lastName    String
+  phone       String?
+  role        Role     @default(USER)
+  gamesPlayed Int      @default(0) @map("games_played")
+  gamesWon    Int      @default(0) @map("games_won")
+  joinedAt    DateTime @default(now()) @map("joined_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  players         Player[]
+  chatMessages    ChatMessage[]
+  hostedRooms     GameRoom[]      @relation("RoomHost")
+  
+  @@index([username])
+  @@map("users")
+}
+
+model GameRoom {
+  id                String    @id @default(uuid())
+  name              String
+  hostId            String    @map("host_id")
+  settingsId        String    @unique @map("settings_id")
+  gameState         GameState @default(WAITING) @map("game_state")
+  
+  lastCallNumber    Int?      @map("last_call_number")
+  lastCallText      String?   @map("last_call_text")
+  gameStartedAt     DateTime? @map("game_started_at")
+  gameEndedAt       DateTime? @map("game_ended_at")
+  
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  
+  host            User            @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  settings        GameSettings    @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  players         Player[]
+  drawnNumbers    DrawnNumber[]
+  chatMessages    ChatMessage[]
+  gameHistory     GameHistory[]
+  
+  @@index([hostId])
+  @@index([gameState])
+  @@index([createdAt])
+  @@map("game_rooms")
+}
+
+model GameSettings {
+  id                   String   @id @default(uuid())
+  maxPlayers           Int      @default(8) @map("max_players")
+  callInterval         Int      @default(5) @map("call_interval")
+  winningPatterns      String   @db.Text @map("winning_patterns")
+  allowMultipleWinners Boolean  @default(false) @map("allow_multiple_winners")
+  autoMarkNumbers      Boolean  @default(true) @map("auto_mark_numbers")
+  soundEnabled         Boolean  @default(true) @map("sound_enabled")
+  createdAt            DateTime @default(now()) @map("created_at")
+  
+  room                 GameRoom?
+  
+  @@map("game_settings")
+}
+
+model Player {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  roomId          String        @map("room_id")
+  selectedCardId  String        @default("") @map("selected_card_id")
+  board           String        @db.Text  
+  bingo           Boolean       @default(false)
+  bingoPattern    BingoPattern? @map("bingo_pattern")
+  winningCells    String?       @db.Text @map("winning_cells")
+  isReady         Boolean       @default(false) @map("is_ready")
+  joinedAt        DateTime      @default(now()) @map("joined_at")
+  lastActiveAt    DateTime      @default(now()) @map("last_active_at")
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room      GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, roomId])
+  @@index([roomId])
+  @@index([userId])
+  @@map("players")
+}
+
+model DrawnNumber {
+  id        String   @id @default(uuid())
+  roomId    String   @map("room_id")
+  number    Int
+  call      String
+  sequence  Int
+  drawnAt   DateTime @default(now()) @map("drawn_at")
+  
+  room      GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  
+  @@unique([roomId, number])
+  @@index([roomId, sequence])
+  @@map("drawn_numbers")
+}
+
+model ChatMessage {
+  id        String      @id @default(uuid())
+  roomId    String      @map("room_id")
+  userId    String      @map("user_id")
+  message   String      @db.Text
+  type      MessageType @default(USER)
+  timestamp DateTime    @default(now())
+  
+  room      GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([roomId, timestamp])
+  @@index([userId])
+  @@map("chat_messages")
+}
+
+model GameHistory {
+  id              String       @id @default(uuid())
+  roomId          String       @map("room_id")
+  roomName        String       @map("room_name")
+  winnerId        String       @map("winner_id")
+  winnerUsername  String       @map("winner_username")
+  pattern         BingoPattern
+  duration        Int
+  totalPlayers    Int          @map("total_players")
+  numbersCalled   Int          @map("numbers_called")
+  playedAt        DateTime     @default(now()) @map("played_at")
+  
+  room      GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  
+  @@index([roomId])
+  @@index([winnerId])
+  @@index([playedAt])
+  @@map("game_history")
+}
+
+enum GameState {
+  WAITING          @map("waiting")
+  CARD_SELECTION   @map("card-selection")
+  READY_CHECK      @map("ready-check")
+  PLAYING          @map("playing")
+  PAUSED           @map("paused")
+  FINISHED         @map("finished")
+}
+
+enum BingoPattern {
+  LINE             @map("line")
+  FULL_HOUSE       @map("full-house")
+  FOUR_CORNERS     @map("four-corners")
+  X_PATTERN        @map("x-pattern")
+  T_PATTERN        @map("t-pattern")
+  L_PATTERN        @map("l-pattern")
+  PLUS_PATTERN     @map("plus-pattern")
+  DIAMOND_PATTERN  @map("diamond-pattern")
+  OUTER_EDGE       @map("outer-edge")
+  INNER_SQUARE     @map("inner-square")
+}
+
+enum MessageType {
+  USER    @map("user")
+  SYSTEM  @map("system")
+  GAME    @map("game")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
